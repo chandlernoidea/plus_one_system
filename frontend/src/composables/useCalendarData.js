@@ -18,23 +18,7 @@ export const STATUS_META = {
   EXPIRED: { label: '已过期', tone: 'cancelled' }
 }
 
-/** 连续 N 个 15 分钟空槽算作一个可约窗口，避免把 82 个 15 分钟槽展示给顾客 */
-function countWindows(slots, size) {
-  let windows = 0
-  let run = 0
-  for (const slot of slots) {
-    if (slot.status === 'AVAILABLE') {
-      run += 1
-      if (run === size) {
-        windows += 1
-        run = 0
-      }
-    } else {
-      run = 0
-    }
-  }
-  return windows
-}
+/** 服务端返回按项目时长筛过的可用开始时间；用于日历的一小时参考计数。 */
 
 export function statusMeta(status) {
   return STATUS_META[status] || { label: status || '未知', tone: 'cancelled' }
@@ -69,6 +53,7 @@ export function useCalendarData() {
   const loadingAppointments = ref(false)
   const loadingSchedules = ref(false)
   const loadingSlots = ref(false)
+  const slotErrors = ref({})
 
   // 已加载的排班范围（'from:to'），命中时跳过重复请求
   let scheduleRange = ''
@@ -172,7 +157,7 @@ export function useCalendarData() {
    */
   function staffRowsForDay(key) {
     const perStaff = schedulesByDay.value.get(key)
-    const slots = daySlots.value[key]
+    const slots = daySlots.value[`${key}:${role.value === 'CUSTOMER' ? 60 : 'all'}`] || daySlots.value[key]
     return visibleStaffs.value.map((staff) => {
       const shifts = perStaff?.get(staff.staffId) || []
       const normal = shifts.filter((shift) => shift.scheduleType !== 'LEAVE')
@@ -190,7 +175,8 @@ export function useCalendarData() {
         available: slotInfo?.available ?? null,
         windows: slotInfo?.windows ?? null,
         booked: slotInfo?.booked ?? null,
-        total: slotInfo?.total ?? null
+        total: slotInfo?.total ?? null,
+        loadError: Boolean(slotErrors.value[key])
       }
     })
   }
@@ -331,40 +317,44 @@ export function useCalendarData() {
    * 选中某天时再取精确时段，月表翻页不必为每天付出一次请求。
    * 结果按日期缓存；同一天重复点击不会重复请求，不同天可以并发。
    */
-  async function loadDaySlots(key) {
-    if (daySlots.value[key] || pendingSlotKeys.has(key)) {
+  async function loadDaySlots(key, durationMinutes = 60, force = false) {
+    const actualDuration = role.value === 'CUSTOMER' ? durationMinutes : null
+    const cacheKey = `${key}:${actualDuration ?? 'all'}`
+    if ((!force && daySlots.value[cacheKey]) || pendingSlotKeys.has(cacheKey)) {
       return
     }
     const rows = staffRowsForDay(key).filter((row) => row.onDuty)
     if (rows.length === 0) {
-      daySlots.value = { ...daySlots.value, [key]: [] }
+      daySlots.value = { ...daySlots.value, [cacheKey]: [] }
+      slotErrors.value = { ...slotErrors.value, [key]: false }
       return
     }
-    pendingSlotKeys.add(key)
+    pendingSlotKeys.add(cacheKey)
+    slotErrors.value = { ...slotErrors.value, [key]: false }
     loadingSlots.value = true
     try {
       const responses = await Promise.all(
-        rows.map((row) => listSlots({ staffId: row.staffId, date: key }))
+        rows.map((row) => listSlots({ staffId: row.staffId, date: key, durationMinutes: actualDuration }))
       )
+      slotErrors.value = { ...slotErrors.value, [key]: false }
       daySlots.value = {
         ...daySlots.value,
-        [key]: responses.map((response, index) => {
+        [cacheKey]: responses.map((response, index) => {
           const slots = response.data.data || []
           const available = slots.filter((slot) => slot.status === 'AVAILABLE').length
           return {
             staffId: rows[index].staffId,
             total: slots.length,
             available,
-            // 顾客看到的粒度：能完整放下 1 小时服务的起点数量
-            windows: countWindows(slots, 4),
+            windows: available,
             booked: slots.length - available
           }
         })
       }
     } catch (error) {
-      daySlots.value = { ...daySlots.value, [key]: [] }
+      slotErrors.value = { ...slotErrors.value, [key]: true }
     } finally {
-      pendingSlotKeys.delete(key)
+      pendingSlotKeys.delete(cacheKey)
       loadingSlots.value = pendingSlotKeys.size > 0
     }
   }
@@ -384,6 +374,7 @@ export function useCalendarData() {
     loadStaffs,
     loadAppointments,
     loadSchedules,
-    loadDaySlots
+    loadDaySlots,
+    slotErrors
   }
 }

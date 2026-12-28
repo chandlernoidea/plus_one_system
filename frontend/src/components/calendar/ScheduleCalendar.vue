@@ -21,7 +21,7 @@ const props = defineProps({
   role: { type: String, default: 'ADMIN' }
 })
 
-const emit = defineEmits(['book', 'open-appointment', 'go-appointments', 'create-schedule'])
+const emit = defineEmits(['book', 'open-appointment', 'go-appointments', 'create-schedule', 'retry-day-slots'])
 
 const ready = ref(false)
 
@@ -172,6 +172,7 @@ function handleMode(next) {
         @open-appointment="emit('open-appointment', $event)"
         @go-appointments="emit('go-appointments')"
         @create-schedule="emit('create-schedule', $event)"
+        @retry-day-slots="data.loadDaySlots($event, 60, true)"
       />
     </div>
   </section>

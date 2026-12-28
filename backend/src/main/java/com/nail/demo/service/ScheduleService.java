@@ -217,21 +217,57 @@ public class ScheduleService {
 
     @Transactional(readOnly = true)
     public List<TimeSlotResponse> listSlots(Long staffId, LocalDate date) {
+        validateSlotQuery(staffId, date);
+        return listSlots(staffId, date, null);
+    }
+
+    /** 只返回能连续容纳所选项目完整时长的可用开始时间。 */
+    @Transactional(readOnly = true)
+    public List<TimeSlotResponse> listSlots(Long staffId, LocalDate date, Integer durationMinutes) {
+        validateSlotQuery(staffId, date);
+        if (durationMinutes != null && (durationMinutes <= 0 || durationMinutes % SLOT_MINUTES != 0)) {
+            throw new IllegalArgumentException("项目时长必须为正数且是 15 分钟的整数倍");
+        }
+
+        LocalDateTime dayStart = date.atStartOfDay();
+        LocalDateTime dayEnd = dayStart.plusDays(1);
+        List<TimeSlot> slots = timeSlotRepository
+                .findByStaffIdAndSlotStartGreaterThanEqualAndSlotStartLessThanOrderBySlotStartAsc(
+                        staffId, dayStart, dayEnd);
+        if (durationMinutes == null) {
+            return slots.stream().map(this::toTimeSlotResponse).toList();
+        }
+
+        int requiredSlots = durationMinutes / SLOT_MINUTES;
+        List<TimeSlotResponse> availableStarts = new ArrayList<>();
+        for (int index = 0; index + requiredSlots <= slots.size(); index++) {
+            TimeSlot first = slots.get(index);
+            if (!STATUS_AVAILABLE.equals(first.getStatus())) {
+                continue;
+            }
+            boolean fits = true;
+            for (int offset = 0; offset < requiredSlots; offset++) {
+                TimeSlot slot = slots.get(index + offset);
+                if (!STATUS_AVAILABLE.equals(slot.getStatus())
+                        || !slot.getSlotStart().equals(first.getSlotStart().plusMinutes((long) offset * SLOT_MINUTES))) {
+                    fits = false;
+                    break;
+                }
+            }
+            if (fits) {
+                availableStarts.add(toTimeSlotResponse(first));
+            }
+        }
+        return availableStarts;
+    }
+
+    private void validateSlotQuery(Long staffId, LocalDate date) {
         if (staffId == null) {
             throw new IllegalArgumentException("美甲师不能为空");
         }
         if (date == null) {
             throw new IllegalArgumentException("日期不能为空");
         }
-
-        LocalDateTime dayStart = date.atStartOfDay();
-        LocalDateTime dayEnd = dayStart.plusDays(1);
-        return timeSlotRepository
-                .findByStaffIdAndSlotStartGreaterThanEqualAndSlotStartLessThanOrderBySlotStartAsc(
-                        staffId, dayStart, dayEnd)
-                .stream()
-                .map(this::toTimeSlotResponse)
-                .toList();
     }
 
     private void lockStaff(Long staffId) {

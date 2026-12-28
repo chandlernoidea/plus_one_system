@@ -27,7 +27,7 @@ const props = defineProps({
   selectedKey: { type: String, required: true }
 })
 
-const emit = defineEmits(['book', 'open-appointment', 'go-appointments', 'create-schedule'])
+const emit = defineEmits(['book', 'open-appointment', 'go-appointments', 'create-schedule', 'retry-day-slots'])
 
 const date = computed(() => fromKey(props.selectedKey))
 const relative = computed(() => relativeDayLabel(props.selectedKey))
@@ -83,6 +83,9 @@ function availabilityText(row) {
   if (!row.onDuty) {
     return ''
   }
+  if (row.loadError) {
+    return '时段加载失败'
+  }
   if (row.available === null) {
     return '时段待载入'
   }
@@ -137,7 +140,13 @@ function goBook(staffId) {
             {{ availabilityText(row) }}
           </span>
           <button
-            v-if="role === 'CUSTOMER' && row.onDuty && (row.windows === null || row.windows > 0)"
+            v-if="role === 'CUSTOMER' && row.onDuty && row.loadError"
+            type="button"
+            class="row-action"
+            @click="emit('retry-day-slots', selectedKey)"
+          >重试</button>
+          <button
+            v-if="role === 'CUSTOMER' && row.onDuty && !row.loadError && (row.windows === null || row.windows > 0)"
             type="button"
             class="row-action"
             @click="goBook(row.staffId)"

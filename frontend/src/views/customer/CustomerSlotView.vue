@@ -22,11 +22,22 @@ const loadingStaffs = ref(false)
 const loadingSlots = ref(false)
 const loadingServices = ref(false)
 const submitting = ref(false)
+const staffLoadError = ref(false)
+const slotLoadError = ref(false)
+const serviceLoadError = ref(false)
+let slotRequestToken = 0
 const serviceTypes = ref([])
 const dialogVisible = ref(false)
 const selectedSlot = ref(null)
 const bookingForm = reactive({
   serviceTypeId: null
+})
+
+// 手机视口下弹窗占满宽度，避免 480px 固定宽度横向溢出
+const isNarrowViewport = ref(window.innerWidth < 720)
+const dialogWidth = computed(() => (isNarrowViewport.value ? '94%' : '480px'))
+window.addEventListener('resize', () => {
+  isNarrowViewport.value = window.innerWidth < 720
 })
 
 const selectedStaff = computed(
@@ -78,12 +89,20 @@ function formatSlotTime(value) {
   return value ? value.slice(11, 16) : ''
 }
 
+function slotEnd(slot) {
+  if (!slot?.slotStart || !selectedServiceType.value) return ''
+  const end = new Date(slot.slotStart.replace(' ', 'T'))
+  end.setMinutes(end.getMinutes() + selectedServiceType.value.estDurationMax)
+  return formatDateTime(end)
+}
+
 function statusInfo(status) {
   return statusConfig[status] || { label: status || '未知', type: 'info' }
 }
 
 async function loadStaffs() {
   loadingStaffs.value = true
+  staffLoadError.value = false
   try {
     const response = await listStaffs()
     staffs.value = response.data.data || []
@@ -91,29 +110,36 @@ async function loadStaffs() {
       selectedStaffId.value = staffs.value[0].staffId
     }
   } catch (error) {
-    staffs.value = []
+    staffLoadError.value = true
   } finally {
     loadingStaffs.value = false
   }
 }
 
 async function loadSlots() {
+  const requestToken = ++slotRequestToken
   if (!selectedStaffId.value || !selectedDate.value) {
     slots.value = []
     return
   }
 
   loadingSlots.value = true
+  slotLoadError.value = false
   try {
+    if (!selectedServiceType.value) {
+      slots.value = []
+      return
+    }
     const response = await listSlots({
       staffId: selectedStaffId.value,
-      date: selectedDate.value
+      date: selectedDate.value,
+      durationMinutes: selectedServiceType.value?.estDurationMax
     })
-    slots.value = response.data.data || []
+    if (requestToken === slotRequestToken) slots.value = response.data.data || []
   } catch (error) {
-    slots.value = []
+    if (requestToken === slotRequestToken) slotLoadError.value = true
   } finally {
-    loadingSlots.value = false
+    if (requestToken === slotRequestToken) loadingSlots.value = false
   }
 }
 
@@ -122,6 +148,7 @@ async function loadServiceTypes() {
     return
   }
   loadingServices.value = true
+  serviceLoadError.value = false
   try {
     const response = await listServiceTypes()
     serviceTypes.value = response.data.data || []
@@ -129,7 +156,7 @@ async function loadServiceTypes() {
       bookingForm.serviceTypeId = serviceTypes.value[0].id
     }
   } catch (error) {
-    serviceTypes.value = []
+    serviceLoadError.value = true
   } finally {
     loadingServices.value = false
   }
@@ -138,9 +165,8 @@ async function loadServiceTypes() {
 function handleSlotClick(slot) {
   if (slot.status === 'AVAILABLE') {
     selectedSlot.value = slot
-    bookingForm.serviceTypeId = null
+    if (!serviceTypes.value.length) loadServiceTypes()
     dialogVisible.value = true
-    loadServiceTypes()
     return
   }
   if (slot.status === 'BOOKED') {
@@ -170,7 +196,11 @@ async function submitAppointment() {
     dialogVisible.value = false
     emit('appointment-created')
   } catch (error) {
-    // 错误提示由 request.js 统一处理。
+    // 保留已选项目和技师，刷新候选时段以便顾客直接重选。
+    await loadSlots()
+    if (selectedSlot.value && !slots.value.some((slot) => slot.slotStart === selectedSlot.value.slotStart)) {
+      ElMessage.info('该时间可能刚被占用，请选择刷新后的时段')
+    }
   } finally {
     submitting.value = false
   }
@@ -196,14 +226,13 @@ watch(
   { immediate: true }
 )
 
-watch([selectedStaffId, selectedDate], loadSlots)
+watch([selectedStaffId, selectedDate, () => selectedServiceType.value?.estDurationMax], loadSlots)
 
 onMounted(async () => {
-  await loadStaffs()
+  await Promise.all([loadStaffs(), loadServiceTypes()])
   // 从档期日历带日期进来时，选中值在 setup 阶段就被写入，
   // 上面的 watch 不会触发首次加载，这里补一次。
   await loadSlots()
-  loadServiceTypes()
 })
 </script>
 
@@ -217,6 +246,24 @@ onMounted(async () => {
     </div>
 
     <el-card shadow="never">
+      <div class="service-first">
+        <span>先选服务项目</span>
+        <el-select
+          v-model="bookingForm.serviceTypeId"
+          :loading="loadingServices"
+          placeholder="选择后显示可容纳该项目时长的开始时间"
+          :disabled="serviceLoadError || !serviceTypes.length"
+          style="width: min(100%, 360px)"
+        >
+          <el-option
+            v-for="service in serviceTypes"
+            :key="service.id"
+            :label="`${service.name}（${service.estDurationMax} 分钟）`"
+            :value="service.id"
+          />
+        </el-select>
+        <el-button v-if="serviceLoadError" text type="primary" @click="loadServiceTypes">重试载入项目</el-button>
+      </div>
       <div class="filters">
         <el-select
           v-model="selectedStaffId"
@@ -248,11 +295,29 @@ onMounted(async () => {
           当前美甲师：{{ selectedStaff.realName }}
         </div>
 
-        <el-row v-if="slots.length > 0" :gutter="12">
+        <el-alert
+          v-if="staffLoadError"
+          title="美甲师列表加载失败，请重试。"
+          type="error"
+          show-icon
+          :closable="false"
+        >
+          <template #default><el-button text type="primary" @click="loadStaffs">重试</el-button></template>
+        </el-alert>
+        <el-alert
+          v-else-if="slotLoadError"
+          title="时段加载失败，当前不是空档结果。"
+          type="error"
+          show-icon
+          :closable="false"
+        >
+          <template #default><el-button text type="primary" @click="loadSlots">重试时段</el-button></template>
+        </el-alert>
+        <el-row v-else-if="slots.length > 0" :gutter="12">
           <el-col
             v-for="slot in slots"
             :key="slot.id"
-            :xs="24"
+            :xs="12"
             :sm="12"
             :md="8"
             :lg="6"
@@ -262,9 +327,8 @@ onMounted(async () => {
               :class="{ clickable: slot.status === 'AVAILABLE' }"
               @click="handleSlotClick(slot)"
             >
-              <span class="slot-time">
-                {{ formatSlotTime(slot.slotStart) }} - {{ formatSlotTime(slot.slotEnd) }}
-              </span>
+              <span class="slot-time">{{ formatSlotTime(slot.slotStart) }}</span>
+              <span class="slot-end mono">预计 {{ formatSlotTime(slotEnd(slot)) }} 结束</span>
               <el-tag :type="statusInfo(slot.status).type" size="small">
                 {{ statusInfo(slot.status).label }}
               </el-tag>
@@ -272,11 +336,16 @@ onMounted(async () => {
           </el-col>
         </el-row>
 
-        <el-empty v-else-if="!loadingSlots" description="该美甲师当天暂无排班" />
+        <el-empty
+          v-else-if="!loadingSlots && !staffLoadError && !slotLoadError"
+          :description="selectedServiceType ? `没有可容纳 ${selectedServiceType.estDurationMax} 分钟服务的连续时段，可换日期或美甲师` : '请先选择服务项目'"
+        >
+          <el-button v-if="selectedServiceType" type="primary" plain @click="loadSlots">重新检查时段</el-button>
+        </el-empty>
       </div>
     </el-card>
 
-    <el-dialog v-model="dialogVisible" title="提交预约申请" width="480px">
+    <el-dialog v-model="dialogVisible" title="确认预约申请" :width="dialogWidth">
       <el-descriptions :column="1" border>
         <el-descriptions-item label="美甲师">
           {{ selectedStaff?.realName || '-' }}
@@ -289,21 +358,16 @@ onMounted(async () => {
         </el-descriptions-item>
       </el-descriptions>
 
+      <el-alert
+        title="提交后需要美甲师在 24 小时内确认；确认前可在「我的预约」取消。"
+        type="info"
+        :closable="false"
+        show-icon
+        class="booking-hint"
+      />
       <el-form label-width="90px" class="booking-form">
-        <el-form-item label="项目类型">
-          <el-select
-            v-model="bookingForm.serviceTypeId"
-            :loading="loadingServices"
-            placeholder="请选择项目类型"
-            style="width: 100%"
-          >
-            <el-option
-              v-for="service in serviceTypes"
-              :key="service.id"
-              :label="`${service.name}（${service.estDurationMax} 分钟）`"
-              :value="service.id"
-            />
-          </el-select>
+        <el-form-item label="服务项目">
+          {{ selectedServiceType?.name || '未选择' }}
         </el-form-item>
         <el-form-item v-if="selectedServiceType" label="预计时长">
           {{ selectedServiceType.estDurationMax }} 分钟
@@ -339,6 +403,24 @@ onMounted(async () => {
   font-size: 13px;
 }
 
+.service-first {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.service-first > span {
+  color: #606266;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.booking-hint {
+  margin-top: 16px;
+}
+
 .filters {
   display: flex;
   flex-wrap: wrap;
@@ -358,11 +440,11 @@ onMounted(async () => {
 
 .slot-card {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
   margin-bottom: 12px;
-  padding: 14px 16px;
+  padding: 12px 14px;
   border: 1px solid #ebeef5;
   border-radius: 8px;
   background: #ffffff;
@@ -378,10 +460,16 @@ onMounted(async () => {
   box-shadow: 0 2px 10px rgba(103, 194, 58, 0.15);
 }
 
+/* 手机宫格：主时间加大，次要信息缩小，保证触达热区 ≥ 44px */
 .slot-time {
   color: #303133;
-  font-size: 14px;
-  font-weight: 500;
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.slot-end {
+  color: #909399;
+  font-size: 11px;
 }
 
 .booking-form {

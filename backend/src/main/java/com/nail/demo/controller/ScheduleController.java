@@ -65,8 +65,9 @@ public class ScheduleController {
     @GetMapping("/slots")
     public ApiResponse<List<TimeSlotResponse>> slots(
             @RequestParam Long staffId,
-            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
-        return ApiResponse.success(scheduleService.listSlots(staffId, date));
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
+            @RequestParam(required = false) Integer durationMinutes) {
+        return ApiResponse.success(scheduleService.listSlots(staffId, date, durationMinutes));
     }
 
     private void requireStaffOrAdmin() {

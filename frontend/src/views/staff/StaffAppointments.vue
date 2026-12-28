@@ -19,6 +19,7 @@ import StaffAppointmentDetail from './StaffAppointmentDetail.vue'
 
 const appointments = ref([])
 const loading = ref(false)
+const loadError = ref(false)
 const statusFilter = ref('PENDING')
 const approvingId = ref(null)
 const rejectDialogVisible = ref(false)
@@ -67,12 +68,13 @@ function statusInfo(status) {
 
 async function loadAppointments() {
   loading.value = true
+  loadError.value = false
   try {
     const status = statusFilter.value === 'ALL' ? '' : statusFilter.value
     const response = await listStaffAppointments({ status })
     appointments.value = response.data.data || []
   } catch (error) {
-    appointments.value = []
+    loadError.value = true
   } finally {
     loading.value = false
   }
@@ -166,7 +168,16 @@ onMounted(loadAppointments)
     />
 
     <el-card shadow="never">
-      <el-table v-loading="loading" :data="visibleAppointments" stripe>
+      <el-alert
+        v-if="loadError"
+        title="预约列表加载失败，当前内容未更新。"
+        type="error"
+        show-icon
+        :closable="false"
+      >
+        <template #default><el-button text type="primary" @click="loadAppointments">重试加载</el-button></template>
+      </el-alert>
+      <el-table v-else v-loading="loading" :data="visibleAppointments" stripe>
         <el-table-column prop="customerName" label="顾客" min-width="110" />
         <el-table-column prop="serviceTypeName" label="项目类型" min-width="130" />
         <el-table-column prop="requestedStart" label="申请开始时间" width="180" />

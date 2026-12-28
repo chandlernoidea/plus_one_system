@@ -6,6 +6,7 @@ import CustomerAppointmentDetail from './CustomerAppointmentDetail.vue'
 
 const appointments = ref([])
 const loading = ref(false)
+const loadError = ref(false)
 const cancellingId = ref(null)
 const detailVisible = ref(false)
 const selectedAppointment = ref(null)
@@ -32,11 +33,12 @@ function canCancel(status) {
 
 async function loadAppointments() {
   loading.value = true
+  loadError.value = false
   try {
     const response = await listMyAppointments()
     appointments.value = response.data.data || []
   } catch (error) {
-    appointments.value = []
+    loadError.value = true
   } finally {
     loading.value = false
   }
@@ -99,7 +101,16 @@ onMounted(loadAppointments)
     </div>
 
     <el-card shadow="never">
-      <el-table v-loading="loading" :data="appointments" stripe>
+      <el-alert
+        v-if="loadError"
+        title="预约列表加载失败，当前内容未更新。"
+        type="error"
+        show-icon
+        :closable="false"
+      >
+        <template #default><el-button text type="primary" @click="loadAppointments">重试加载</el-button></template>
+      </el-alert>
+      <el-table v-else v-loading="loading" :data="appointments" stripe>
         <el-table-column prop="serviceTypeName" label="项目类型" min-width="130" />
         <el-table-column prop="staffName" label="美甲师" min-width="120" />
         <el-table-column prop="requestedStart" label="申请时间" width="180" />

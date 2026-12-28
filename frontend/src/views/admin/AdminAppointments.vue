@@ -4,7 +4,7 @@
  *
  * 展示全店预约（后端 /appointments/staff 对管理员返回全部），支持：
  * - 按状态筛选（服务端过滤）；
- * - 按「每 3 天一段」的日期段筛选（前端过滤，默认落在今天所在段）；
+ * - 按「每 3 天一段」的日期段筛选（默认展示全部，避免隐藏待处理单）；
  * - 撤销爽约、修正已完成订单金额。
  *
  * 两段筛选叠加：状态变化会重新拉数据，日期段的选中状态会尽量保留。
@@ -21,16 +21,19 @@ import {
 
 const appointments = ref([])
 const loading = ref(false)
+const loadError = ref(false)
 const statusFilter = ref('ALL')
 const actionId = ref(null)
 const amountDialogVisible = ref(false)
 const amountTarget = ref(null)
-const amountValue = ref(0)
+const amountValue = ref(null)
 const savingAmount = ref(false)
 
 const statusOptions = [
   { label: '全部', value: 'ALL' },
+  { label: '待确认', value: 'PENDING' },
   { label: '已确认', value: 'CONFIRMED' },
+  { label: '改约中', value: 'RESCHEDULING' },
   { label: '服务中', value: 'IN_SERVICE' },
   { label: '已完成', value: 'COMPLETED' },
   { label: '爽约', value: 'NO_SHOW' },
@@ -51,14 +54,14 @@ const statusConfig = {
 
 const dayOf = (row) => String(row.requestedStart || '').slice(0, 10)
 
-// 默认落在今天所在的三天段，历史数据不再淹掉当天要处理的行
+// 管理员默认展示全部日期段，避免其他日期的待处理预约被隐藏
 const {
   blockKey,
   blocks,
   visible: visibleAppointments,
   pick,
   applyDefault
-} = useDateBlockSelection(appointments, dayOf)
+} = useDateBlockSelection(appointments, dayOf, { autoSelectCurrent: false })
 
 function statusInfo(status) {
   return statusConfig[status] || { label: status || '未知', type: 'info' }
@@ -70,13 +73,14 @@ function money(value) {
 
 async function loadAppointments() {
   loading.value = true
+  loadError.value = false
   try {
     const status = statusFilter.value === 'ALL' ? '' : statusFilter.value
     const response = await listStaffAppointments({ status })
     appointments.value = response.data.data || []
     applyDefault()
   } catch (error) {
-    appointments.value = []
+    loadError.value = true
   } finally {
     loading.value = false
   }
@@ -106,7 +110,7 @@ async function handleExempt(row) {
 
 function openAmountDialog(row) {
   amountTarget.value = row
-  amountValue.value = row.totalAmount === null ? 0 : Number(row.totalAmount)
+  amountValue.value = row.totalAmount === null || row.totalAmount === undefined ? null : Number(row.totalAmount)
   amountDialogVisible.value = true
 }
 
@@ -115,8 +119,19 @@ async function submitAmount() {
     return
   }
   if (amountValue.value === null || amountValue.value < 0) {
-    ElMessage.warning('订单金额不能小于0')
+    ElMessage.warning('请输入订单金额；如确为零元，请再次确认')
     return
+  }
+  if (Number(amountValue.value) === 0) {
+    try {
+      await ElMessageBox.confirm('确认将这笔预约金额保存为 ¥0.00 吗？', '确认零元金额', {
+        type: 'warning',
+        confirmButtonText: '确认零元',
+        cancelButtonText: '返回修改'
+      })
+    } catch (error) {
+      return
+    }
   }
   savingAmount.value = true
   try {
@@ -217,7 +232,16 @@ onMounted(loadAppointments)
           </template>
         </el-table-column>
       </el-table>
-      <el-empty v-if="!loading && visibleAppointments.length === 0" description="这个日期段内没有预约" />
+      <el-alert
+        v-if="loadError"
+        title="预约列表加载失败，当前内容未更新。"
+        type="error"
+        show-icon
+        :closable="false"
+      >
+        <template #default><el-button text type="primary" @click="loadAppointments">重试加载</el-button></template>
+      </el-alert>
+      <el-empty v-else-if="!loading && visibleAppointments.length === 0" description="这个日期段内没有预约" />
     </el-card>
 
     <el-dialog v-model="amountDialogVisible" title="修正订单金额" width="420px">
