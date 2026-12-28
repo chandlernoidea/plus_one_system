@@ -20,8 +20,10 @@ import com.nail.demo.solo.common.SoloBookingSource;
 import com.nail.demo.solo.common.SoloBookingStatus;
 import com.nail.demo.solo.common.SoloChangeDepositAction;
 import com.nail.demo.solo.common.SoloChangeInitiator;
+import com.nail.demo.solo.common.SoloDepositFlowType;
 import com.nail.demo.solo.dto.BookingCancelRequest;
 import com.nail.demo.solo.dto.BookingCreateRequest;
+import com.nail.demo.solo.dto.DepositRequest;
 import com.nail.demo.solo.dto.BookingItemRequest;
 import com.nail.demo.solo.dto.BookingItemResponse;
 import com.nail.demo.solo.dto.BookingRescheduleRequest;
@@ -167,6 +169,12 @@ public class BookingService {
         saveItems(saved.getId(), items);
         guard.recordEvent(saved.getId(), SoloBookingEventAction.CREATE, null, status,
                 "建单 %d 分钟（含缓冲 %d 分钟）".formatted(planned + buffer, buffer));
+        if (Boolean.TRUE.equals(request.getCollectDeposit())) {
+            DepositRequest depositRequest = new DepositRequest();
+            depositRequest.setType(SoloDepositFlowType.COLLECT);
+            depositRequest.setReason("建单时收取");
+            depositService.add(saved.getId(), depositRequest);
+        }
         return toResponses(List.of(saved)).get(0);
     }
 

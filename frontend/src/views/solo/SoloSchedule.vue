@@ -41,6 +41,8 @@ const dayDetail = ref(null)
 const styles = ref([])
 const pending = ref([])
 const loading = ref(false)
+let calendarRequestId = 0
+let dayRequestId = 0
 
 const jumpVisible = ref(false)
 const jumpDate = ref('')
@@ -129,7 +131,7 @@ function hoursText(minutes) {
 }
 
 const selectedDay = computed(() => {
-  if (!dayDetail.value) {
+  if (!dayDetail.value || dayDetail.value.date !== selectedDate.value) {
     return null
   }
   const date = fromKey(dayDetail.value.date)
@@ -172,30 +174,37 @@ const segments = computed(() => {
 })
 
 async function loadCalendar() {
+  const requestId = ++calendarRequestId
   loading.value = true
   try {
     const days = visibleDays.value
     const from = days.length ? days[0].date : gridStart.value
     const to = days.length ? days[days.length - 1].date : gridStart.value
     const response = await api.fetchCalendar(from, to)
+    if (requestId !== calendarRequestId) return
     const map = {}
     for (const day of response.data.data.days || []) {
       map[day.date] = day.bookings || []
     }
     calendar.value = map
   } catch (error) {
-    // 提示已由拦截器统一给出
+    // 保留当前有效日历；提示已由拦截器统一给出
   } finally {
-    loading.value = false
+    if (requestId === calendarRequestId) loading.value = false
   }
 }
 
 async function loadDay(date) {
+  const requestId = ++dayRequestId
   try {
     const response = await api.fetchDaySchedule(date)
-    dayDetail.value = response.data.data
+    if (requestId === dayRequestId && selectedDate.value === date) {
+      dayDetail.value = response.data.data
+    }
   } catch (error) {
-    dayDetail.value = null
+    if (requestId === dayRequestId && selectedDate.value === date) {
+      // 保留当前有效明细；提示已由拦截器统一给出
+    }
   }
 }
 

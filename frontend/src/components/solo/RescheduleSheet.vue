@@ -2,8 +2,7 @@
 /**
  * 改期抽屉。
  *
- * 先按 NONE 提交，让后端判定「免费 / 需扣定金」：
- * 免费就直接改完；需扣定金时把三个选项摆出来，老板选完再提交一次。
+ * 由后端判定是否免费；需要定金决策时在抽屉内展示选项，选择后再次提交。
  */
 import { computed, ref, watch } from 'vue'
 import SoloSheet from './SoloSheet.vue'
@@ -105,6 +104,7 @@ async function submit(decision = 'NONE') {
 
     <div v-if="hint" class="hint">
       <p>{{ hint }}</p>
+      <p v-if="needDecision" class="field-hint">选择处理方式后再次提交，预约时间会在处理成功后更新。</p>
       <div class="decisions" v-if="needDecision">
         <button type="button" class="btn" :disabled="submitting" @click="submit('REFUND')">
           退定金并改期
@@ -121,9 +121,9 @@ async function submit(decision = 'NONE') {
     <p v-if="errorText" class="error">{{ errorText }}</p>
 
     <template #footer>
-      <button type="button" class="btn" @click="emit('update:visible', false)">取消</button>
+      <button type="button" class="btn" :disabled="submitting" @click="emit('update:visible', false)">取消</button>
       <button type="button" class="btn btn-primary wide" :disabled="submitting" @click="submit('NONE')">
-        {{ submitting ? '提交中…' : '确认改期' }}
+        {{ submitting ? '提交中…' : needDecision ? '重新确认时间' : '确认改期' }}
       </button>
     </template>
   </SoloSheet>

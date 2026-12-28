@@ -423,6 +423,7 @@ const weekdayText = computed(() => {
             :cover="coverOf(segment.booking)"
             :usage-count="usageMap[segment.booking.id] || 0"
             :conflicting="conflictIds.has(segment.booking.id)"
+            :busy="acting"
             @arrive="handleCardAction(segment.booking, 'arrive')"
             @start="handleCardAction(segment.booking, 'start')"
             @complete="handleCardAction(segment.booking, 'complete')"

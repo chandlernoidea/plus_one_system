@@ -13,7 +13,8 @@ const props = defineProps({
   cover: { type: String, default: '' },
   usageCount: { type: Number, default: 0 },
   /** 强排撞档：标红提示，但数据照旧保留。 */
-  conflicting: { type: Boolean, default: false }
+  conflicting: { type: Boolean, default: false },
+  busy: { type: Boolean, default: false }
 })
 
 const emit = defineEmits([
@@ -89,7 +90,6 @@ const actions = computed(() => {
     case 'ARRIVED':
       return [
         { key: 'start', label: '开始', primary: true },
-        { key: 'reschedule', label: '改期' },
         { key: 'cancel', label: '取消' }
       ]
     case 'IN_SERVICE':
@@ -144,9 +144,10 @@ function hideCover() {
           type="button"
           class="btn"
           :class="{ 'btn-primary': action.primary }"
+          :disabled="busy"
           @click="fire(action.key)"
         >
-          {{ action.label }}
+          {{ busy ? '处理中…' : action.label }}
         </button>
       </div>
     </div>

@@ -2,12 +2,12 @@
 /**
  * 建单抽屉：选客户 → 选款式（可多选，顺序即连做顺序）→ 定时间 → 收定金 → 保存。
  *
- * 保存成功后如果勾了「收定金」，紧接着记一条 COLLECT 流水；
+ * 勾选「同时收定金」时由后端在建单事务内记 COLLECT 流水；
  * 冲突时把后端 409 返回的冲突单摘要摊开，不静默覆盖。
  */
 import { computed, ref, watch } from 'vue'
 import SoloSheet from './SoloSheet.vue'
-import { collectDeposit, createBooking, createClient, jumpBooking, searchClients } from '../../api/solo'
+import { createBooking, createClient, jumpBooking, searchClients } from '../../api/solo'
 import { formatMoney } from '../../utils/date'
 
 const props = defineProps({
@@ -189,6 +189,7 @@ async function submit(force = false) {
       startAt: `${dateValue.value} ${timeValue.value}:00`,
       bufferMinutes: Number(buffer.value || 0),
       source: isJump.value ? 'JUMP' : 'NORMAL',
+      collectDeposit: withDeposit.value,
       remark: remark.value.trim() || undefined,
       items: selectedStyles.value.map((style) => ({ styleId: style.id }))
     }
@@ -323,7 +324,7 @@ async function submit(force = false) {
 
       <label class="check-line">
         <input v-model="withDeposit" type="checkbox" />
-        <span>同时收定金 ¥30</span>
+        <span>同时按设置金额收取定金</span>
       </label>
     </section>
 

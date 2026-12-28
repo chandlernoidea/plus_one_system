@@ -36,6 +36,9 @@ public class BookingCreateRequest {
     /** 建单状态：默认 BOOKED；传 WAIT_DEPOSIT 表示先占位、待收定金后再定档。 */
     private String status;
 
+    /** 建单事务中同时记一笔标准定金收取流水。 */
+    private Boolean collectDeposit;
+
     private String source;
 
     /** 连单分组，同一客户多项目或两位朋友先后到店共用。 */
