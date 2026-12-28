@@ -121,6 +121,7 @@ function handleLogout() {
     :nav="nav"
     :active="activeView"
     role-label="顾客"
+    mobile-tab-bar
     @update:active="switchView"
     @logout="handleLogout"
   >
